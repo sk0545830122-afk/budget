@@ -484,7 +484,7 @@ fillMonthSelects(); $('date').value = TODAY; go('add');
   const info = () => { const n = Object.keys(LOCAL.state().docs).filter(k => k.startsWith('tx/')).length;
     $('bkInfo').textContent = n ? 'כל הנתונים שמורים רק בטלפון הזה (' + n + ' תנועות). כדאי לשמור גיבוי פעם בחודש.' : 'אין עדיין נתונים. לחצי "טעינת קובץ גיבוי" ובחרי את הקובץ ששלחתי לך.'; };
   info(); setInterval(info, 3000);
-  if (!Object.keys(LOCAL.state().docs).length) setTimeout(() => { const b = document.querySelector('nav [data-s=list]'); if (b) b.click(); }, 50);
+  if (!Object.keys(LOCAL.state().docs).length && !/k=/.test(location.hash)) setTimeout(() => { const b = document.querySelector('nav [data-s=list]'); if (b) b.click(); }, 50);
   $('bkSave').onclick = () => {
     const d = new Date(), p = n => String(n).padStart(2, '0');
     LOCAL.saveFile('budget-backup-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '.json',
@@ -501,6 +501,36 @@ fillMonthSelects(); $('date').value = TODAY; go('add');
     } catch (err) { console.error('import', err); alert('הקובץ הזה לא נראה כמו גיבוי של האפליקציה'); }
     e.target.value = '';
   };
+}
+</script>
+
+<div id="instBar" hidden style="position:fixed;inset:auto 0 64px 0;z-index:50;padding:0 16px">
+  <button id="instBtn" style="width:100%;max-width:560px;margin:0 auto;display:block;background:#e4002b;color:#fff;border:0;border-radius:10px;padding:14px;font:inherit;font-size:17px;font-weight:700">להוספת האפליקציה למסך הבית – לחצי כאן</button>
+</div>
+<script>
+{
+  /* one-tap install */
+  let ev = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; document.getElementById('instBar').hidden = false; });
+  document.getElementById('instBtn').onclick = async () => { if (!ev) return; ev.prompt(); await ev.userChoice; ev = null; document.getElementById('instBar').hidden = true; };
+  addEventListener('appinstalled', () => document.getElementById('instBar').hidden = true);
+
+  /* first-time data: the key is only in the link (#k=...), the file in the site is encrypted */
+  const m = location.hash.match(/k=([A-Za-z0-9_-]+)/);
+  if (m) (async () => {
+    try {
+      history.replaceState(null, '', location.pathname);
+      if (Object.keys(LOCAL.state().docs).some(k => k.startsWith('tx/h'))) return;
+      const b64 = x => Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+      const buf = new Uint8Array(await (await fetch('data.enc', { cache: 'no-store' })).arrayBuffer());
+      const key = await crypto.subtle.importKey('raw', b64(m[1]), 'AES-GCM', false, ['decrypt']);
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf.slice(0, 12) }, key, buf.slice(12));
+      const j = JSON.parse(new TextDecoder().decode(plain));
+      LOCAL.merge(j.docs);
+      const t = document.getElementById('toast'); if (t) { t.textContent = '✓ כל הנתונים שלך נטענו'; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 3000); }
+      const a = document.querySelector('nav [data-s=month]'); if (a) a.click();
+    } catch (e) { console.error('autoload', e); }
+  })();
 }
 </script>
 </body>
